@@ -1,0 +1,6 @@
+{
+  "name": "Glider Mail",
+  "description": "Custom @glider.top Gmail-style inbox and 6-digit OTP verification hub with connected apps launcher.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

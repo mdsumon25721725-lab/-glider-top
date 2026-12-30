@@ -1,11 +1,29 @@
-<div align="center">
+# Glider Mail (`@glider.top`)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Real-time Custom `@glider.top` Email Inbox, 6-Digit OTP Verification Hub, and Connected Apps Launcher built with Kotlin, Jetpack Compose, Material Design 3, Google Sign-In, and Cloud Firestore.
 
-  <h1>Built with AI Studio</h2>
+## GitHub Actions দিয়ে APK বিল্ড করার নিয়ম
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+1. এই প্রজেক্টটি GitHub-এ পুশ করুন (AI Studio-এর **GitHub** বাটন ব্যবহার করে)।
+2. GitHub রিপোজিটরির **Actions** ট্যাবে যান।
+3. **Build Glider Mail APK** ওয়ার্কফ্লো চালু হবে (না হলে **Run workflow** চাপুন)।
+4. বিল্ড শেষ হলে **Artifacts → Glider-Mail-Debug-APK** থেকে `app-debug.apk` ডাউনলোড করে ফোনে ইনস্টল করুন।
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Firebase ও Google Sign-In যেন কোনো সমস্যা না করে
 
-</div>
+- `app/google-services.json` ও `app/src/main/res/values/firebase_applet_config.xml` অবশ্যই রিপোজিটরিতে রাখতে হবে।
+- `applicationId` (`com.aistudio.gliderstore.vqpmlx`) পরিবর্তন করবেন না।
+- GitHub Actions ওয়ার্কফ্লো `debug.keystore.base64` ডিকোড করে একই `debug.keystore` ব্যবহার করে, তাই **Google Sign-In SHA-1** ম্যাচ করে এবং লগইন কাজ করে।
+- যদি নিজস্ব রিলিজ কীস্টোর ব্যবহার করে Release APK/AAB বানান, তাহলে সেই কীস্টোরের **SHA-1** ও **SHA-256** ফিঙ্গারপ্রিন্ট Firebase Console → Project Settings → Your Apps (`com.aistudio.gliderstore.vqpmlx`)-এ যোগ করতে হবে।
+
+## Firebase Firestore Rules Deploy
+
+```bash
+firebase deploy --only firestore:rules
+```
+
+Local rules test:
+
+```bash
+FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js
+```

@@ -1,0 +1,237 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.auth.GoogleSignInButton
+import com.example.data.model.GLIDER_DOMAIN
+import com.example.ui.components.GliderDomainPill
+import com.example.ui.components.GliderLogoMark
+
+@Composable
+fun AuthGateScreen(
+  onAuthSuccess: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var errorMessage by remember { mutableStateOf<String?>(null) }
+  val heroPreviewPainter =
+    if (LocalInspectionMode.current) painterResource(R.drawable.img_sso_vault) else null
+
+  Box(
+    modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxSize()
+          .safeDrawingPadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 24.dp, vertical = 20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Surface(
+        modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
+        shape = RoundedCornerShape(30.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      ) {
+        Column {
+          Box(modifier = Modifier.fillMaxWidth().height(168.dp)) {
+            AsyncImage(
+              model = R.drawable.img_sso_vault,
+              contentDescription = "Glider Mail Security Vault",
+              placeholder = heroPreviewPainter,
+              error = heroPreviewPainter,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+              modifier =
+                Modifier.fillMaxSize()
+                  .background(
+                    Brush.verticalGradient(
+                      listOf(Color(0x33071022), Color(0xCC071022))
+                    )
+                  )
+            )
+            Column(
+              modifier = Modifier.align(Alignment.BottomStart).padding(20.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              GliderLogoMark(size = 46.dp)
+              Text(
+                text = "Glider Mail",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+              )
+            }
+            Box(modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
+              GliderDomainPill(compact = true)
+            }
+          }
+
+          Column(
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text(
+                text = "Unique $GLIDER_DOMAIN Inbox & Live OTP",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text =
+                  "Sign in with Google to reserve a globally unique $GLIDER_DOMAIN email and receive real-time 6-digit verification codes from any connected app or device.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              FeatureBulletRow(
+                icon = Icons.Rounded.AlternateEmail,
+                title = "One unique email per person",
+                subtitle = "Claimed handles are locked globally so no two users can share the same address.",
+              )
+              FeatureBulletRow(
+                icon = Icons.Rounded.Bolt,
+                title = "Real-time 6-digit OTP delivery",
+                subtitle = "Codes arrive instantly with chime & alert banner when apps request sign-in.",
+              )
+              FeatureBulletRow(
+                icon = Icons.Rounded.VerifiedUser,
+                title = "Zero-trust cloud security",
+                subtitle = "Only you can read your inbox, copy codes, or revoke connected apps.",
+              )
+            }
+
+            AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = errorMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                  )
+                }
+              }
+            }
+
+            GoogleSignInButton(
+              onAuthSuccess = {
+                errorMessage = null
+                onAuthSuccess()
+              },
+              onAuthError = { msg -> errorMessage = msg },
+            )
+
+            Text(
+              text = "Protected by Google Sign-In & Cloud Firestore real-time rules.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun FeatureBulletRow(
+  icon: ImageVector,
+  title: String,
+  subtitle: String,
+) {
+  Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Surface(
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.primaryContainer,
+      modifier = Modifier.size(36.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(8.dp),
+      )
+    }
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}

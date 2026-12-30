@@ -1,0 +1,204 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(u) {
+      return u is string && u.size() >= 3 && u.size() <= 24 && u.matches('^[a-z0-9][a-z0-9._]*[a-z0-9]$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidHandle(data, username) {
+      return data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+             data.username == username &&
+             data.gliderEmail == username + '@glider.top' &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+             data.avatarColorHex is int &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMail(data) {
+      return data.recipientUid is string && data.recipientUid.size() > 0 && data.recipientUid.size() <= 128 &&
+             data.senderUid is string && data.senderUid.size() > 0 && data.senderUid.size() <= 128 &&
+             data.recipientEmail is string && data.recipientEmail.size() >= 14 && data.recipientEmail.size() <= 40 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.senderEmail is string && data.senderEmail.size() >= 3 && data.senderEmail.size() <= 120 &&
+             data.senderColorHex is int &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 8000 &&
+             data.category in ['PRIMARY', 'OTP', 'SECURITY'] &&
+             (!('otpCode' in data) || (data.otpCode is string && data.otpCode.matches('^[0-9]{6}$'))) &&
+             (!('appId' in data) || (data.appId is string && data.appId.size() <= 64)) &&
+             (!('appName' in data) || (data.appName is string && data.appName.size() <= 80)) &&
+             data.read is bool &&
+             data.starred is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidOtpChallenge(data) {
+      return data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+             data.requesterUid is string && data.requesterUid.size() > 0 && data.requesterUid.size() <= 128 &&
+             data.targetEmail is string && data.targetEmail.size() >= 14 && data.targetEmail.size() <= 40 &&
+             data.appId is string && data.appId.size() >= 1 && data.appId.size() <= 64 &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80 &&
+             data.codeHash is string && data.codeHash.size() >= 16 && data.codeHash.size() <= 128 &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             data.used is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidConnectedApp(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.appId is string && data.appId.size() >= 1 && data.appId.size() <= 64 &&
+             data.grantedScopesCsv is string && data.grantedScopesCsv.size() <= 200 &&
+             isValidTimestamp(data.connectedAt) &&
+             (!('lastLaunchedAt' in data) || isValidTimestamp(data.lastLaunchedAt));
+    }
+
+    // 1. Globally unique @glider.top handles: doc ID IS the normalized username.
+    //    No two users can ever claim the same username@glider.top!
+    match /handles/{username} {
+      // Signed-in clients may look up a single handle to check uniqueness or resolve recipientUid
+      allow get: if isSignedIn() && isValidUsername(username);
+      // List queries must filter strictly by ownerUid (no full-directory scraping)
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      // Create fails if the handle document already exists (guaranteed uniqueness)
+      allow create: if isSignedIn() &&
+                       isValidUsername(username) &&
+                       !exists(/databases/$(database)/documents/handles/$(username)) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'username', 'gliderEmail', 'displayName', 'avatarColorHex', 'createdAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'username', 'gliderEmail', 'displayName', 'avatarColorHex', 'createdAt']) &&
+                       isValidHandle(incoming(), username);
+
+      // Only the handle owner can update their display name
+      allow update: if isSignedIn() &&
+                       isValidUsername(username) &&
+                       existing().ownerUid == request.auth.uid &&
+                       isValidHandle(incoming(), username) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().username == existing().username &&
+                       incoming().gliderEmail == existing().gliderEmail &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+
+      allow delete: if isSignedIn() &&
+                       isValidUsername(username) &&
+                       existing().ownerUid == request.auth.uid;
+    }
+
+    // 2. Real-time Glider Mail inbox messages
+    //    Any signed-in user/app can deliver mail/OTP to a valid recipientUid,
+    //    but ONLY the recipientUid owner can read, update, or delete their mail.
+    match /mail/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && resource.data.recipientUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['recipientUid', 'senderUid', 'recipientEmail', 'senderName', 'senderEmail', 'senderColorHex', 'subject', 'body', 'category', 'read', 'starred', 'createdAt']) &&
+                       incoming().keys().hasOnly(['recipientUid', 'senderUid', 'recipientEmail', 'senderName', 'senderEmail', 'senderColorHex', 'subject', 'body', 'category', 'otpCode', 'appId', 'appName', 'read', 'starred', 'createdAt']) &&
+                       incoming().read == false &&
+                       isValidMail(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       existing().recipientUid == request.auth.uid &&
+                       isValidMail(incoming()) &&
+                       incoming().recipientUid == existing().recipientUid &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read', 'starred']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       existing().recipientUid == request.auth.uid;
+    }
+
+    // 3. Hashed 6-digit OTP challenges (never stores plaintext code)
+    match /otpChallenges/{challengeId} {
+      allow get: if isSignedIn() &&
+                    isValidId(challengeId) &&
+                    (resource.data.ownerUid == request.auth.uid || resource.data.requesterUid == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(challengeId) &&
+                       incoming().requesterUid == request.auth.uid &&
+                       incoming().used == false &&
+                       incoming().keys().hasAll(['ownerUid', 'requesterUid', 'targetEmail', 'appId', 'appName', 'codeHash', 'expiresAtMillis', 'used', 'createdAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'requesterUid', 'targetEmail', 'appId', 'appName', 'codeHash', 'expiresAtMillis', 'used', 'createdAt']) &&
+                       isValidOtpChallenge(incoming());
+
+      // Terminal state lock: once used == true, cannot be flipped back or mutated
+      allow update: if isSignedIn() &&
+                       isValidId(challengeId) &&
+                       (existing().ownerUid == request.auth.uid || existing().requesterUid == request.auth.uid) &&
+                       existing().used == false &&
+                       incoming().used == true &&
+                       isValidOtpChallenge(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().requesterUid == existing().requesterUid &&
+                       incoming().targetEmail == existing().targetEmail &&
+                       incoming().appId == existing().appId &&
+                       incoming().appName == existing().appName &&
+                       incoming().codeHash == existing().codeHash &&
+                       incoming().expiresAtMillis == existing().expiresAtMillis &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['used']);
+
+      allow delete: if false;
+    }
+
+    // 4. Connected apps scoped strictly to userId
+    match /connectedApps/{connectionId} {
+      allow get: if isSignedIn() && isValidId(connectionId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(connectionId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'appId', 'grantedScopesCsv', 'connectedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'appId', 'grantedScopesCsv', 'connectedAt', 'lastLaunchedAt']) &&
+                       isValidConnectedApp(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(connectionId) &&
+                       existing().userId == request.auth.uid &&
+                       isValidConnectedApp(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().appId == existing().appId &&
+                       incoming().connectedAt == existing().connectedAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['grantedScopesCsv', 'lastLaunchedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(connectionId) &&
+                       existing().userId == request.auth.uid;
+    }
+  }
+}

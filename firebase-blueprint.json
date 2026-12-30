@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "GliderHandle": {
+      "title": "GliderHandle",
+      "description": "Globally unique @glider.top mailbox handle reserved atomically by username document ID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this @glider.top address."
+        },
+        "username": {
+          "type": "string",
+          "description": "Normalized lowercase unique handle (3-24 chars)."
+        },
+        "gliderEmail": {
+          "type": "string",
+          "description": "Full virtual address in the format <username>@glider.top."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown in apps and mail sender headers."
+        },
+        "avatarColorHex": {
+          "type": "integer",
+          "description": "ARGB color value for the avatar circle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["ownerUid", "username", "gliderEmail", "displayName", "avatarColorHex", "createdAt"]
+    },
+    "MailMessage": {
+      "title": "MailMessage",
+      "description": "Real-time Glider Mail message delivered to a mailbox owner's inbox.",
+      "type": "object",
+      "properties": {
+        "recipientUid": {
+          "type": "string",
+          "description": "Owner UID allowed to read, update, and delete this message."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Authenticated sender UID verified against request.auth.uid."
+        },
+        "recipientEmail": {
+          "type": "string",
+          "description": "Target @glider.top address."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the sender or app."
+        },
+        "senderEmail": {
+          "type": "string",
+          "description": "Sender address (e.g. verify@gamezone.glider.top)."
+        },
+        "senderColorHex": {
+          "type": "integer",
+          "description": "ARGB color value for sender avatar."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Email subject line."
+        },
+        "body": {
+          "type": "string",
+          "description": "Email body content."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["PRIMARY", "OTP", "SECURITY"]
+        },
+        "otpCode": {
+          "type": "string",
+          "description": "Optional 6-digit OTP code shown inside the owner's private email."
+        },
+        "appId": {
+          "type": "string",
+          "description": "Optional connected app ID."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Optional connected app display name."
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Read status flag managed by the recipient."
+        },
+        "starred": {
+          "type": "boolean",
+          "description": "Starred flag managed by the recipient."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "recipientUid",
+        "senderUid",
+        "recipientEmail",
+        "senderName",
+        "senderEmail",
+        "senderColorHex",
+        "subject",
+        "body",
+        "category",
+        "read",
+        "starred",
+        "createdAt"
+      ]
+    },
+    "OtpChallenge": {
+      "title": "OtpChallenge",
+      "description": "Hashed 6-digit OTP challenge verifying sign-in without exposing plaintext codes to requesters.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Mailbox owner UID receiving the plaintext OTP via private mail."
+        },
+        "requesterUid": {
+          "type": "string",
+          "description": "UID of the session requesting verification."
+        },
+        "targetEmail": {
+          "type": "string",
+          "description": "Target @glider.top address."
+        },
+        "appId": {
+          "type": "string",
+          "description": "Target app ID."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Target app display name."
+        },
+        "codeHash": {
+          "type": "string",
+          "description": "Base64 SHA-256 hash of challengeId:code."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds expiry window."
+        },
+        "used": {
+          "type": "boolean",
+          "description": "Marks challenge consumed after successful verification."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "requesterUid",
+        "targetEmail",
+        "appId",
+        "appName",
+        "codeHash",
+        "expiresAtMillis",
+        "used",
+        "createdAt"
+      ]
+    },
+    "ConnectedApp": {
+      "title": "ConnectedApp",
+      "description": "Verified connection linking a user's @glider.top identity to an app.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "appId": {
+          "type": "string",
+          "description": "Connected app ID."
+        },
+        "grantedScopesCsv": {
+          "type": "string",
+          "description": "Comma-separated scope IDs."
+        },
+        "connectedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Initial link timestamp written with FieldValue.serverTimestamp()."
+        },
+        "lastLaunchedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Most recent launch timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "appId", "grantedScopesCsv", "connectedAt"]
+    }
+  },
+  "firestore": {
+    "/handles/{username}": {
+      "schema": { "$ref": "#/entities/GliderHandle" },
+      "description": "Globally unique @glider.top handle registry enforcing one owner per username."
+    },
+    "/mail/{messageId}": {
+      "schema": { "$ref": "#/entities/MailMessage" },
+      "description": "Real-time Glider Mail messages isolated to recipientUid for reads/updates/deletes."
+    },
+    "/otpChallenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/OtpChallenge" },
+      "description": "Hashed 6-digit OTP verification challenges readable only by ownerUid or requesterUid."
+    },
+    "/connectedApps/{connectionId}": {
+      "schema": { "$ref": "#/entities/ConnectedApp" },
+      "description": "Per-user connected app records scoped strictly to userId."
+    }
+  }
+}
