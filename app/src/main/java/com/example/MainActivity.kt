@@ -19,6 +19,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.auth.attemptAutoSignIn
+import com.example.data.auth.safeFirebaseAuth
 import com.example.data.auth.signOutFirebase
 import com.example.data.model.ThemeMode
 import com.example.di.AppContainer
@@ -26,9 +27,7 @@ import com.example.ui.GliderApp
 import com.example.ui.screens.AuthGateScreen
 import com.example.ui.state.GliderViewModel
 import com.example.ui.theme.GliderTheme
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
   private lateinit var appContainer: AppContainer
@@ -40,28 +39,38 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       val scope = rememberCoroutineScope()
-      val credentialManager = remember { CredentialManager.create(this) }
+      val credentialManager = remember {
+        runCatching { CredentialManager.create(this) }.getOrNull()
+      }
+      val firebaseAuth = remember { safeFirebaseAuth(this) }
+      val isFirebaseReady = firebaseAuth != null
+
       val themeMode by
         appContainer.sessionPreferences.themeMode.collectAsStateWithLifecycle(
           initialValue = ThemeMode.SYSTEM
         )
-      var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+      var currentUser by remember(firebaseAuth) { mutableStateOf(firebaseAuth?.currentUser) }
+      var useLocalMode by remember { mutableStateOf(false) }
 
-      DisposableEffect(Unit) {
-        val listener =
-          FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-          }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+      DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+          onDispose {}
+        } else {
+          val listener =
+            FirebaseAuth.AuthStateListener { auth ->
+              currentUser = auth.currentUser
+            }
+          firebaseAuth.addAuthStateListener(listener)
+          onDispose { firebaseAuth.removeAuthStateListener(listener) }
+        }
       }
 
-      LaunchedEffect(Unit) {
-        if (currentUser == null) {
+      LaunchedEffect(firebaseAuth) {
+        if (firebaseAuth != null && currentUser == null && !useLocalMode) {
           attemptAutoSignIn(
             context = this@MainActivity,
             credentialManager = credentialManager,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            onAuthSuccess = { currentUser = firebaseAuth.currentUser },
             onUnauthenticated = {},
             scope = scope,
           )
@@ -91,29 +100,56 @@ class MainActivity : ComponentActivity() {
 
       GliderTheme(darkTheme = isDarkTheme) {
         val signedInUser = currentUser
-        if (signedInUser == null) {
-          AuthGateScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-          )
-        } else {
-          val uid = signedInUser.uid
-          key(uid) {
-            val repo = remember(uid) { appContainer.createCloudRepository(uid) }
-            val viewModel: GliderViewModel =
-              viewModel(key = uid, factory = GliderViewModel.Factory(repo))
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        when {
+          signedInUser != null && firebaseAuth != null -> {
+            val uid = signedInUser.uid
+            key(uid) {
+              val repo = remember(uid) { appContainer.createCloudRepository(uid) }
+              val viewModel: GliderViewModel =
+                viewModel(key = uid, factory = GliderViewModel.Factory(repo))
+              val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-            GliderApp(
-              viewModel = viewModel,
-              uiState = uiState,
-              isDarkTheme = isDarkTheme,
-              onGoogleSignOut = {
-                signOutFirebase(
-                  credentialManager = credentialManager,
-                  scope = scope,
-                  onSignOutComplete = { currentUser = null },
-                )
+              GliderApp(
+                viewModel = viewModel,
+                uiState = uiState,
+                isDarkTheme = isDarkTheme,
+                onGoogleSignOut = {
+                  signOutFirebase(
+                    context = this@MainActivity,
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onSignOutComplete = {
+                      currentUser = null
+                      useLocalMode = false
+                    },
+                  )
+                },
+              )
+            }
+          }
+          useLocalMode -> {
+            key("local_offline_mode") {
+              val repo = remember { appContainer.createLocalRepository() }
+              val viewModel: GliderViewModel =
+                viewModel(key = "local_offline_mode", factory = GliderViewModel.Factory(repo))
+              val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+              GliderApp(
+                viewModel = viewModel,
+                uiState = uiState,
+                isDarkTheme = isDarkTheme,
+                onGoogleSignOut = { useLocalMode = false },
+              )
+            }
+          }
+          else -> {
+            AuthGateScreen(
+              isFirebaseReady = isFirebaseReady,
+              onAuthSuccess = {
+                currentUser = firebaseAuth?.currentUser
+                useLocalMode = false
               },
+              onContinueOffline = { useLocalMode = true },
             )
           }
         }

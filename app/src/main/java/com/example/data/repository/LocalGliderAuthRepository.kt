@@ -90,7 +90,7 @@ class LocalGliderAuthRepository(
     if (trimmedName.length < 2) {
       return AuthResult.Error("Display name must be at least 2 characters.")
     }
-    if (password.length < 6) {
+    if (password.isNotEmpty() && password.length < 6) {
       return AuthResult.Error("Password must be at least 6 characters.")
     }
 
@@ -98,9 +98,10 @@ class LocalGliderAuthRepository(
       return AuthResult.Error("$cleanUsername$GLIDER_DOMAIN is already claimed. Try another username.")
     }
 
+    val effectivePassword = password.ifEmpty { UUID.randomUUID().toString() }
     val now = System.currentTimeMillis()
     val salt = PasswordHasher.generateSalt()
-    val hash = PasswordHasher.hash(password, salt)
+    val hash = PasswordHasher.hash(effectivePassword, salt)
     val id = UUID.randomUUID().toString()
     val color = avatarPalette[kotlin.math.abs(cleanUsername.hashCode()) % avatarPalette.size]
     val entity =

@@ -23,10 +23,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,7 +58,9 @@ import com.example.ui.components.GliderLogoMark
 
 @Composable
 fun AuthGateScreen(
+  isFirebaseReady: Boolean = true,
   onAuthSuccess: () -> Unit,
+  onContinueOffline: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -130,28 +136,59 @@ fun AuthGateScreen(
               )
               Text(
                 text =
-                  "Sign in with Google to reserve a globally unique $GLIDER_DOMAIN email and receive real-time 6-digit verification codes from any connected app or device.",
+                  if (isFirebaseReady) {
+                    "Sign in with Google to reserve a globally unique $GLIDER_DOMAIN email and receive real-time 6-digit verification codes from any connected app or device."
+                  } else {
+                    "This APK was built without app/google-services.json, so Cloud Sign-In is paused. You can use Glider Mail locally right now or add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild for live cloud sync."
+                  },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              FeatureBulletRow(
-                icon = Icons.Rounded.AlternateEmail,
-                title = "One unique email per person",
-                subtitle = "Claimed handles are locked globally so no two users can share the same address.",
-              )
-              FeatureBulletRow(
-                icon = Icons.Rounded.Bolt,
-                title = "Real-time 6-digit OTP delivery",
-                subtitle = "Codes arrive instantly with chime & alert banner when apps request sign-in.",
-              )
-              FeatureBulletRow(
-                icon = Icons.Rounded.VerifiedUser,
-                title = "Zero-trust cloud security",
-                subtitle = "Only you can read your inbox, copy codes, or revoke connected apps.",
-              )
+            if (isFirebaseReady) {
+              Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FeatureBulletRow(
+                  icon = Icons.Rounded.AlternateEmail,
+                  title = "One unique email per person",
+                  subtitle = "Claimed handles are locked globally so no two users can share the same address.",
+                )
+                FeatureBulletRow(
+                  icon = Icons.Rounded.Bolt,
+                  title = "Real-time 6-digit OTP delivery",
+                  subtitle = "Codes arrive instantly with chime & alert banner when apps request sign-in.",
+                )
+                FeatureBulletRow(
+                  icon = Icons.Rounded.VerifiedUser,
+                  title = "Zero-trust cloud security",
+                  subtitle = "Only you can read your inbox, copy codes, or revoke connected apps.",
+                )
+              }
+            } else {
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                  Spacer(modifier = Modifier.width(10.dp))
+                  Text(
+                    text = "Offline mode works on this phone immediately: create @glider.top handles, receive 6-digit OTPs, and test Split View without crashing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  )
+                }
+              }
             }
 
             AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
@@ -180,21 +217,44 @@ fun AuthGateScreen(
               }
             }
 
-            GoogleSignInButton(
-              onAuthSuccess = {
-                errorMessage = null
-                onAuthSuccess()
-              },
-              onAuthError = { msg -> errorMessage = msg },
-            )
-
-            Text(
-              text = "Protected by Google Sign-In & Cloud Firestore real-time rules.",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Center,
-              modifier = Modifier.fillMaxWidth(),
-            )
+            if (isFirebaseReady) {
+              GoogleSignInButton(
+                onAuthSuccess = {
+                  errorMessage = null
+                  onAuthSuccess()
+                },
+                onAuthError = { msg -> errorMessage = msg },
+              )
+              OutlinedButton(
+                onClick = onContinueOffline,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("continue_offline_button"),
+              ) {
+                Text("Use Offline Mode instead")
+              }
+              Text(
+                text = "Protected by Google Sign-In & Cloud Firestore real-time rules.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+              )
+            } else {
+              Button(
+                onClick = onContinueOffline,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp).testTag("continue_offline_button"),
+              ) {
+                Text("Open Glider Mail (Offline Mode)", style = MaterialTheme.typography.titleSmall)
+              }
+              Text(
+                text = "Add GOOGLE_SERVICES_JSON to GitHub Secrets & rebuild for live Cloud Sync.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
           }
         }
       }
