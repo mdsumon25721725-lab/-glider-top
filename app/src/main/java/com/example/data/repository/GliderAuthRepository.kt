@@ -2,12 +2,15 @@ package com.example.data.repository
 
 import com.example.data.model.AuthResult
 import com.example.data.model.ConnectedAppRecord
+import com.example.data.model.CreateDevAppResult
+import com.example.data.model.DeveloperApp
 import com.example.data.model.GliderAccount
 import com.example.data.model.MailMessage
 import com.example.data.model.OtpRequestResult
 import com.example.data.model.OtpVerifyResult
 import com.example.data.model.SendMailResult
 import com.example.data.model.ThemeMode
+import com.example.data.model.TokenOtpTestResult
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -27,6 +30,7 @@ interface GliderAuthRepository {
   val connectedApps: Flow<List<ConnectedAppRecord>>
   val inboxMessages: Flow<List<MailMessage>>
   val verifiedOtpCount: Flow<Int>
+  val developerApps: Flow<List<DeveloperApp>>
   val themeMode: Flow<ThemeMode>
 
   suspend fun isUsernameAvailable(rawUsername: String): Boolean
@@ -64,4 +68,15 @@ interface GliderAuthRepository {
   suspend fun sendLocalEmail(recipientOrEmail: String, subject: String, body: String): SendMailResult
 
   suspend fun setThemeMode(mode: ThemeMode)
+
+  // Developer Apps & API Token Hub
+  suspend fun createDeveloperApp(name: String): CreateDevAppResult
+
+  suspend fun rotateDeveloperAppToken(appId: String): CreateDevAppResult
+
+  suspend fun setDeveloperAppActive(appId: String, active: Boolean)
+
+  suspend fun deleteDeveloperApp(appId: String)
+
+  suspend fun sendOtpWithToken(appId: String, rawToken: String, targetUsernameOrEmail: String): TokenOtpTestResult
 }

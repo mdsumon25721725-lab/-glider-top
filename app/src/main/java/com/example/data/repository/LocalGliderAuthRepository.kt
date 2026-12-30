@@ -10,6 +10,9 @@ import com.example.data.local.SessionPreferences
 import com.example.data.model.AppCatalog
 import com.example.data.model.AuthResult
 import com.example.data.model.ConnectedAppRecord
+import com.example.data.model.CreateDevAppResult
+import com.example.data.model.DevTokenCrypto
+import com.example.data.model.DeveloperApp
 import com.example.data.model.GLIDER_DOMAIN
 import com.example.data.model.GliderAccount
 import com.example.data.model.MailCategory
@@ -18,6 +21,7 @@ import com.example.data.model.OtpRequestResult
 import com.example.data.model.OtpVerifyResult
 import com.example.data.model.SendMailResult
 import com.example.data.model.ThemeMode
+import com.example.data.model.TokenOtpTestResult
 import com.example.data.model.UsernameValidator
 import java.security.SecureRandom
 import java.util.UUID
@@ -73,6 +77,8 @@ class LocalGliderAuthRepository(
     sessionPreferences.activeAccountId.flatMapLatest { id ->
       if (id.isNullOrBlank()) flowOf(0) else dao.observeVerifiedOtpCount(id)
     }
+
+  override val developerApps: Flow<List<DeveloperApp>> = sessionPreferences.localDeveloperApps
 
   override val themeMode: Flow<ThemeMode> = sessionPreferences.themeMode
 
@@ -435,6 +441,134 @@ class LocalGliderAuthRepository(
 
   override suspend fun setThemeMode(mode: ThemeMode) {
     sessionPreferences.setThemeMode(mode)
+  }
+
+  override suspend fun createDeveloperApp(name: String): CreateDevAppResult {
+    val cleanName = name.trim()
+    if (cleanName.length < 2 || cleanName.length > 50) {
+      return CreateDevAppResult.Error("App name must be between 2 and 50 characters.")
+    }
+    val appId = DevTokenCrypto.generateAppId()
+    val rawToken = DevTokenCrypto.generateRawToken()
+    val app =
+      DeveloperApp(
+        appId = appId,
+        ownerUid = "local",
+        name = cleanName,
+        tokenPrefix = DevTokenCrypto.prefixOf(rawToken),
+        tokenHash = DevTokenCrypto.hashToken(rawToken),
+        active = true,
+        accentColorHex = avatarPalette[kotlin.math.abs(cleanName.hashCode()) % avatarPalette.size],
+        otpSentCount = 0,
+        createdAt = System.currentTimeMillis(),
+      )
+    val updated = listOf(app) + sessionPreferences.localDeveloperApps.first()
+    sessionPreferences.saveLocalDeveloperApps(updated)
+    return CreateDevAppResult.Success(app, rawToken)
+  }
+
+  override suspend fun rotateDeveloperAppToken(appId: String): CreateDevAppResult {
+    val current = sessionPreferences.localDeveloperApps.first()
+    val existing = current.firstOrNull { it.appId == appId }
+      ?: return CreateDevAppResult.Error("Developer app not found.")
+    val rawToken = DevTokenCrypto.generateRawToken()
+    val rotated =
+      existing.copy(
+        tokenPrefix = DevTokenCrypto.prefixOf(rawToken),
+        tokenHash = DevTokenCrypto.hashToken(rawToken),
+        active = true,
+      )
+    sessionPreferences.saveLocalDeveloperApps(current.map { if (it.appId == appId) rotated else it })
+    return CreateDevAppResult.Success(rotated, rawToken)
+  }
+
+  override suspend fun setDeveloperAppActive(appId: String, active: Boolean) {
+    val current = sessionPreferences.localDeveloperApps.first()
+    sessionPreferences.saveLocalDeveloperApps(
+      current.map { if (it.appId == appId) it.copy(active = active) else it }
+    )
+  }
+
+  override suspend fun deleteDeveloperApp(appId: String) {
+    val current = sessionPreferences.localDeveloperApps.first()
+    sessionPreferences.saveLocalDeveloperApps(current.filterNot { it.appId == appId })
+  }
+
+  override suspend fun sendOtpWithToken(
+    appId: String,
+    rawToken: String,
+    targetUsernameOrEmail: String,
+  ): TokenOtpTestResult {
+    val cleanToken = rawToken.trim()
+    if (cleanToken.isBlank()) return TokenOtpTestResult.Error("Paste your API token first.")
+    val current = sessionPreferences.localDeveloperApps.first()
+    val devApp = current.firstOrNull { it.appId == appId }
+      ?: return TokenOtpTestResult.Error("Developer app not found.")
+    if (!devApp.active) {
+      return TokenOtpTestResult.Error("This app token is paused. Resume it first.")
+    }
+    if (DevTokenCrypto.hashToken(cleanToken) != devApp.tokenHash) {
+      return TokenOtpTestResult.Error("Invalid API token for ${devApp.name}.")
+    }
+    val cleanUsername = UsernameValidator.normalize(targetUsernameOrEmail)
+    val recipient = dao.getAccountByUsername(cleanUsername)
+      ?: return TokenOtpTestResult.Error("No local mailbox found for $cleanUsername$GLIDER_DOMAIN.")
+
+    val now = System.currentTimeMillis()
+    val code = (100000 + secureRandom.nextInt(900000)).toString()
+    val mailId = UUID.randomUUID().toString()
+    val subject = "Your verification code for ${devApp.name} is $code"
+    val body =
+      "Hi ${recipient.displayName},\n\n" +
+        "${devApp.name} (API Token verified) requested a sign-in for ${recipient.gliderEmail}.\n\n" +
+        "6-Digit Verification Code: $code\n\n" +
+        "This code expires in 10 minutes and works only once."
+    val senderEmail = "verify@${devApp.appId.lowercase()}.glider.top"
+
+    dao.insertMessage(
+      MailMessageEntity(
+        id = mailId,
+        accountId = recipient.id,
+        senderName = devApp.name,
+        senderEmail = senderEmail,
+        senderColorHex = devApp.accentColorHex,
+        subject = subject,
+        body = body,
+        category = MailCategory.OTP.name,
+        otpCode = code,
+        appId = devApp.appId,
+        appName = devApp.name,
+        isRead = false,
+        isStarred = false,
+        createdAt = now,
+      )
+    )
+    sessionPreferences.saveLocalDeveloperApps(
+      current.map {
+        if (it.appId == appId) it.copy(otpSentCount = it.otpSentCount + 1, lastUsedAt = now) else it
+      }
+    )
+    return TokenOtpTestResult.Sent(
+      appName = devApp.name,
+      targetEmail = recipient.gliderEmail,
+      message =
+        MailMessage(
+          id = mailId,
+          accountId = recipient.id,
+          senderName = devApp.name,
+          senderEmail = senderEmail,
+          senderColorHex = devApp.accentColorHex,
+          subject = subject,
+          body = body,
+          category = MailCategory.OTP,
+          otpCode = code,
+          appId = devApp.appId,
+          appName = devApp.name,
+          isRead = false,
+          isStarred = false,
+          createdAt = now,
+        ),
+    )
   }
 
   private fun colorToHexLong(color: androidx.compose.ui.graphics.Color): Long {

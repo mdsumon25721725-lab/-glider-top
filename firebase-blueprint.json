@@ -199,6 +199,56 @@
         }
       },
       "required": ["userId", "appId", "grantedScopesCsv", "connectedAt"]
+    },
+    "DeveloperApp": {
+      "title": "DeveloperApp",
+      "description": "Custom external app registered by a developer with a SHA-256 hashed API token for Glider Mail OTP integration.",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "description": "Unique app identifier (e.g. app_8f3a1c2d)."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the developer owning this app and token."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name shown in Glider Mail OTP emails."
+        },
+        "tokenPrefix": {
+          "type": "string",
+          "description": "Non-secret prefix shown in UI (e.g. gld_live_a1b2…)."
+        },
+        "tokenHash": {
+          "type": "string",
+          "description": "Base64 SHA-256 hash of the API token."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this app token is currently allowed to send OTPs."
+        },
+        "accentColorHex": {
+          "type": "integer",
+          "description": "ARGB brand color for sender avatar."
+        },
+        "otpSentCount": {
+          "type": "integer",
+          "description": "Total OTP requests delivered by this app."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "lastUsedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional last token usage server timestamp."
+        }
+      },
+      "required": ["appId", "ownerUid", "name", "tokenPrefix", "tokenHash", "active", "accentColorHex", "otpSentCount", "createdAt"]
     }
   },
   "firestore": {
@@ -217,6 +267,10 @@
     "/connectedApps/{connectionId}": {
       "schema": { "$ref": "#/entities/ConnectedApp" },
       "description": "Per-user connected app records scoped strictly to userId."
+    },
+    "/devApps/{appId}": {
+      "schema": { "$ref": "#/entities/DeveloperApp" },
+      "description": "Developer-owned custom apps and hashed API tokens strictly isolated to ownerUid."
     }
   }
 }

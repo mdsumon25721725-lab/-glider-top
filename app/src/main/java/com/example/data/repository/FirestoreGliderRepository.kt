@@ -7,6 +7,9 @@ import com.example.data.local.SessionPreferences
 import com.example.data.model.AppCatalog
 import com.example.data.model.AuthResult
 import com.example.data.model.ConnectedAppRecord
+import com.example.data.model.CreateDevAppResult
+import com.example.data.model.DevTokenCrypto
+import com.example.data.model.DeveloperApp
 import com.example.data.model.GLIDER_DOMAIN
 import com.example.data.model.GliderAccount
 import com.example.data.model.MailCategory
@@ -16,8 +19,10 @@ import com.example.data.model.OtpRequestResult
 import com.example.data.model.OtpVerifyResult
 import com.example.data.model.SendMailResult
 import com.example.data.model.ThemeMode
+import com.example.data.model.TokenOtpTestResult
 import com.example.data.model.UsernameValidator
 import com.example.data.remote.FsConnectedApp
+import com.example.data.remote.FsDeveloperApp
 import com.example.data.remote.FsGliderHandle
 import com.example.data.remote.FsMailMessage
 import com.example.data.remote.FsOtpChallenge
@@ -229,6 +234,37 @@ class FirestoreGliderRepository(
             handleFirestoreError(toLog, OperationType.LIST, path)
           }
           emit(0)
+        }
+    )
+  }
+
+  override val developerApps: Flow<List<DeveloperApp>> = flow {
+    if (currentUserId.isBlank()) {
+      emit(emptyList())
+      return@flow
+    }
+    val path = "devApps"
+    emitAll(
+      db.collection(path)
+        .whereEqualTo("ownerUid", currentUserId)
+        .snapshots()
+        .map { snapshot ->
+          snapshot
+            .toObjects(FsDeveloperApp::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .map { it.toDomain() }
+            .sortedByDescending { it.createdAt }
+        }
+        .catch { error ->
+          val fsErr =
+            generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+          if (fsErr == null && error is CancellationException) throw error
+          val toLog = fsErr ?: (error as? Exception)
+          if (toLog != null && auth.currentUser?.uid == currentUserId) {
+            handleFirestoreError(toLog, OperationType.LIST, path)
+          }
+          emit(emptyList())
         }
     )
   }
@@ -775,6 +811,241 @@ class FirestoreGliderRepository(
 
   override suspend fun setThemeMode(mode: ThemeMode) {
     sessionPreferences.setThemeMode(mode)
+  }
+
+  override suspend fun createDeveloperApp(name: String): CreateDevAppResult {
+    val cleanName = name.trim()
+    if (cleanName.length < 2 || cleanName.length > 50) {
+      return CreateDevAppResult.Error("App name must be between 2 and 50 characters.")
+    }
+    return try {
+      val uid = requireUserId()
+      val appId = DevTokenCrypto.generateAppId()
+      val rawToken = DevTokenCrypto.generateRawToken()
+      val tokenPrefix = DevTokenCrypto.prefixOf(rawToken)
+      val tokenHash = DevTokenCrypto.hashToken(rawToken)
+      val color = avatarPalette[kotlin.math.abs(cleanName.hashCode()) % avatarPalette.size]
+      val now = System.currentTimeMillis()
+
+      db.collection("devApps")
+        .document(appId)
+        .set(
+          mapOf(
+            "appId" to appId,
+            "ownerUid" to uid,
+            "name" to cleanName,
+            "tokenPrefix" to tokenPrefix,
+            "tokenHash" to tokenHash,
+            "active" to true,
+            "accentColorHex" to color,
+            "otpSentCount" to 0,
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+
+      CreateDevAppResult.Success(
+        app =
+          DeveloperApp(
+            appId = appId,
+            ownerUid = uid,
+            name = cleanName,
+            tokenPrefix = tokenPrefix,
+            tokenHash = tokenHash,
+            active = true,
+            accentColorHex = color,
+            otpSentCount = 0,
+            createdAt = now,
+          ),
+        rawToken = rawToken,
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, "devApps")
+      CreateDevAppResult.Error(e.localizedMessage ?: "Failed to create app token.")
+    }
+  }
+
+  override suspend fun rotateDeveloperAppToken(appId: String): CreateDevAppResult {
+    return try {
+      requireUserId()
+      val ref = db.collection("devApps").document(appId)
+      val snap = ref.get().await()
+      val existing =
+        snap.toObject(FsDeveloperApp::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          ?: return CreateDevAppResult.Error("Developer app not found.")
+
+      val rawToken = DevTokenCrypto.generateRawToken()
+      val tokenPrefix = DevTokenCrypto.prefixOf(rawToken)
+      val tokenHash = DevTokenCrypto.hashToken(rawToken)
+      ref.update(
+          mapOf(
+            "tokenPrefix" to tokenPrefix,
+            "tokenHash" to tokenHash,
+            "active" to true,
+          )
+        )
+        .await()
+
+      CreateDevAppResult.Success(
+        app = existing.toDomain().copy(tokenPrefix = tokenPrefix, tokenHash = tokenHash, active = true),
+        rawToken = rawToken,
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, "devApps/$appId")
+      CreateDevAppResult.Error(e.localizedMessage ?: "Failed to rotate token.")
+    }
+  }
+
+  override suspend fun setDeveloperAppActive(appId: String, active: Boolean) {
+    try {
+      requireUserId()
+      db.collection("devApps").document(appId).update(mapOf("active" to active)).await()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, "devApps/$appId")
+    }
+  }
+
+  override suspend fun deleteDeveloperApp(appId: String) {
+    try {
+      requireUserId()
+      db.collection("devApps").document(appId).delete().await()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, "devApps/$appId")
+    }
+  }
+
+  override suspend fun sendOtpWithToken(
+    appId: String,
+    rawToken: String,
+    targetUsernameOrEmail: String,
+  ): TokenOtpTestResult {
+    val cleanToken = rawToken.trim()
+    if (cleanToken.isBlank()) return TokenOtpTestResult.Error("Paste your API token first.")
+    val cleanUsername = UsernameValidator.normalize(targetUsernameOrEmail)
+    if (cleanUsername.isBlank()) return TokenOtpTestResult.Error("Enter the target @glider.top email.")
+
+    return try {
+      val callerUid = requireUserId()
+      val devAppRef = db.collection("devApps").document(appId)
+      val devSnap = devAppRef.get().await()
+      val devApp =
+        devSnap.toObject(FsDeveloperApp::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          ?: return TokenOtpTestResult.Error("Developer app not found.")
+
+      if (!devApp.active) {
+        return TokenOtpTestResult.Error("This app token is paused. Resume it first.")
+      }
+      if (DevTokenCrypto.hashToken(cleanToken) != devApp.tokenHash) {
+        return TokenOtpTestResult.Error("Invalid API token for ${devApp.name}.")
+      }
+
+      val handleSnap = db.collection("handles").document(cleanUsername).get().await()
+      if (!handleSnap.exists()) {
+        return TokenOtpTestResult.Error("No @glider.top inbox exists for $cleanUsername$GLIDER_DOMAIN.")
+      }
+      val handle =
+        handleSnap.toObject(FsGliderHandle::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          ?: return TokenOtpTestResult.Error("Mailbox unavailable.")
+
+      val now = System.currentTimeMillis()
+      val challengeId = "otp_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+      val code = (100000 + secureRandom.nextInt(900000)).toString()
+      val codeHash = hashOtp(challengeId, code)
+      val expiresAt = now + otpValidityMs
+
+      db.collection("otpChallenges")
+        .document(challengeId)
+        .set(
+          mapOf(
+            "ownerUid" to handle.ownerUid,
+            "requesterUid" to callerUid,
+            "targetEmail" to handle.gliderEmail,
+            "appId" to devApp.appId,
+            "appName" to devApp.name,
+            "codeHash" to codeHash,
+            "expiresAtMillis" to expiresAt,
+            "used" to false,
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+
+      val mailId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+      val subject = "Your verification code for ${devApp.name} is $code"
+      val body =
+        "Hi ${handle.displayName},\n\n" +
+          "${devApp.name} (API Token verified) requested a sign-in for ${handle.gliderEmail}.\n\n" +
+          "6-Digit Verification Code: $code\n\n" +
+          "This code expires in 10 minutes and works only once."
+      val senderEmail = "verify@${devApp.appId.lowercase()}.glider.top"
+
+      db.collection("mail")
+        .document(mailId)
+        .set(
+          mapOf(
+            "recipientUid" to handle.ownerUid,
+            "senderUid" to callerUid,
+            "recipientEmail" to handle.gliderEmail,
+            "senderName" to devApp.name,
+            "senderEmail" to senderEmail,
+            "senderColorHex" to devApp.accentColorHex,
+            "subject" to subject,
+            "body" to body,
+            "category" to MailCategory.OTP.name,
+            "otpCode" to code,
+            "appId" to devApp.appId,
+            "appName" to devApp.name,
+            "read" to false,
+            "starred" to false,
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+
+      devAppRef
+        .update(
+          mapOf(
+            "otpSentCount" to devApp.otpSentCount + 1,
+            "lastUsedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+
+      TokenOtpTestResult.Sent(
+        appName = devApp.name,
+        targetEmail = handle.gliderEmail,
+        message =
+          MailMessage(
+            id = mailId,
+            accountId = handle.ownerUid,
+            senderName = devApp.name,
+            senderEmail = senderEmail,
+            senderColorHex = devApp.accentColorHex,
+            subject = subject,
+            body = body,
+            category = MailCategory.OTP,
+            otpCode = if (handle.ownerUid == callerUid) code else null,
+            appId = devApp.appId,
+            appName = devApp.name,
+            isRead = false,
+            isStarred = false,
+            createdAt = now,
+          ),
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, "devApps/$appId")
+      TokenOtpTestResult.Error(e.localizedMessage ?: "Failed to deliver OTP with token.")
+    }
   }
 
   private suspend fun deliverSystemMail(

@@ -211,10 +211,66 @@ test("Connected apps are isolated per userId and block shadow fields", async () 
   await assertSucceeds(aliceDb.collection("connectedApps").doc("alice_game_zone").delete());
 });
 
+test("Developer apps and hashed API tokens are isolated per ownerUid", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("devApps").doc("app_ludo01").set({
+      appId: "app_ludo01",
+      ownerUid: ALICE_UID,
+      name: "My Ludo Game",
+      tokenPrefix: "gld_live_abcd12…",
+      tokenHash: "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=",
+      active: true,
+      accentColorHex: 0xFF0B63F6,
+      otpSentCount: 0,
+      createdAt: now,
+    })
+  );
+
+  // Bob cannot read, list, update, or delete Alice's developer app or token hash
+  await assertFails(bobDb.collection("devApps").doc("app_ludo01").get());
+  await assertFails(bobDb.collection("devApps").where("ownerUid", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("devApps").doc("app_ludo01").update({ active: false }));
+  await assertFails(bobDb.collection("devApps").doc("app_ludo01").delete());
+
+  // Shadow fields and starting otpSentCount != 0 are blocked
+  await assertFails(
+    aliceDb.collection("devApps").doc("app_bad").set({
+      appId: "app_bad",
+      ownerUid: ALICE_UID,
+      name: "Bad App",
+      tokenPrefix: "gld_live_bad123…",
+      tokenHash: "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY=",
+      active: true,
+      accentColorHex: 0xFF0B63F6,
+      otpSentCount: 5,
+      rawToken: "should_not_exist",
+      createdAt: now,
+    })
+  );
+
+  // Alice can list, rotate token, pause, increment otpSentCount, and delete
+  await assertSucceeds(aliceDb.collection("devApps").where("ownerUid", "==", ALICE_UID).get());
+  await assertSucceeds(
+    aliceDb.collection("devApps").doc("app_ludo01").update({
+      active: false,
+      otpSentCount: 1,
+      tokenPrefix: "gld_live_wxyz99…",
+      tokenHash: "OTg3NjU0MzIxMGFiY2RlZmdoaWprbG1ub3BxcnN0dXY=",
+      lastUsedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(aliceDb.collection("devApps").doc("app_ludo01").delete());
+});
+
 test("Unauthenticated requests are denied everywhere", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("handles").doc("mdsumon").get());
   await assertFails(unauthDb.collection("mail").get());
   await assertFails(unauthDb.collection("otpChallenges").doc("chal_001").get());
   await assertFails(unauthDb.collection("connectedApps").get());
+  await assertFails(unauthDb.collection("devApps").get());
 });

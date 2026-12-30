@@ -297,6 +297,13 @@ fun GliderApp(
                     onGoogleSignOut()
                   },
                   onDeleteAccount = viewModel::deleteCurrentAccount,
+                  onCreateDevApp = viewModel::createDeveloperApp,
+                  onRotateDevToken = viewModel::rotateDeveloperAppToken,
+                  onToggleDevAppActive = viewModel::toggleDeveloperAppActive,
+                  onDeleteDevApp = viewModel::deleteDeveloperApp,
+                  onTestTokenOtp = viewModel::sendOtpWithToken,
+                  onDismissIssuedToken = viewModel::dismissIssuedDevToken,
+                  onClearTokenFeedback = viewModel::clearTokenTestFeedback,
                   onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                 )
               }

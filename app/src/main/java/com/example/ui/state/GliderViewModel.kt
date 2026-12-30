@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.AppCatalog
 import com.example.data.model.AuthResult
 import com.example.data.model.ConnectedAppRecord
+import com.example.data.model.CreateDevAppResult
+import com.example.data.model.DeveloperApp
 import com.example.data.model.GLIDER_DOMAIN
 import com.example.data.model.GliderAccount
 import com.example.data.model.InboxFilter
@@ -16,6 +18,7 @@ import com.example.data.model.OtpVerifyResult
 import com.example.data.model.SendMailResult
 import com.example.data.model.StoreApp
 import com.example.data.model.ThemeMode
+import com.example.data.model.TokenOtpTestResult
 import com.example.data.model.UsernameCheck
 import com.example.data.model.UsernameValidator
 import com.example.data.repository.GliderAuthRepository
@@ -79,6 +82,11 @@ data class GliderUiState(
   val showComposeSheet: Boolean = false,
   val composeError: String? = null,
   val copiedOtpHint: String? = null,
+  val developerApps: List<DeveloperApp> = emptyList(),
+  val issuedDevToken: IssuedDevToken? = null,
+  val tokenTestError: String? = null,
+  val tokenTestSuccess: String? = null,
+  val tokenActionLoading: Boolean = false,
 ) {
   val selectedMessage: MailMessage?
     get() = selectedMessageId?.let { id -> inboxMessages.firstOrNull { it.id == id } }
@@ -99,6 +107,19 @@ private data class MailUiState(
   val copiedOtpHint: String? = null,
 )
 
+data class IssuedDevToken(
+  val app: DeveloperApp,
+  val rawToken: String,
+  val rotated: Boolean = false,
+)
+
+private data class DevTokenUiState(
+  val issuedDevToken: IssuedDevToken? = null,
+  val testError: String? = null,
+  val testSuccess: String? = null,
+  val isLoading: Boolean = false,
+)
+
 private data class OverlayUiState(
   val splitTestMode: Boolean = false,
   val otpFlow: OtpFlowState? = null,
@@ -114,6 +135,7 @@ class GliderViewModel(private val repository: GliderAuthRepository) : ViewModel(
 
   private val mailState = MutableStateFlow(MailUiState())
   private val overlayState = MutableStateFlow(OverlayUiState())
+  private val devTokenState = MutableStateFlow(DevTokenUiState())
   private val _events = MutableSharedFlow<String>(extraBufferCapacity = 6)
   val events: SharedFlow<String> = _events.asSharedFlow()
 
@@ -155,7 +177,13 @@ class GliderViewModel(private val repository: GliderAuthRepository) : ViewModel(
     }
 
   val uiState: StateFlow<GliderUiState> =
-    combine(repoState, repository.themeMode, mailState, overlayState) { repo, theme, mail, ov ->
+    combine(
+        repoState,
+        combine(repository.developerApps, repository.themeMode) { apps, theme -> apps to theme },
+        mailState,
+        overlayState,
+        devTokenState,
+      ) { repo, (devApps, theme), mail, ov, dev ->
         val connectedIds = repo.connected.map { it.appId }.toSet()
         val unread = repo.messages.count { !it.isRead }
         val q = mail.mailSearchQuery.trim().lowercase()
@@ -205,6 +233,11 @@ class GliderViewModel(private val repository: GliderAuthRepository) : ViewModel(
           showComposeSheet = mail.showComposeSheet,
           composeError = mail.composeError,
           copiedOtpHint = mail.copiedOtpHint,
+          developerApps = devApps,
+          issuedDevToken = dev.issuedDevToken,
+          tokenTestError = dev.testError,
+          tokenTestSuccess = dev.testSuccess,
+          tokenActionLoading = dev.isLoading,
         )
       }
       .stateIn(
@@ -604,6 +637,89 @@ class GliderViewModel(private val repository: GliderAuthRepository) : ViewModel(
       overlayState.value = overlayState.value.copy(otpFlow = null, launchedApp = null)
       mailState.value = mailState.value.copy(selectedMessageId = null, incomingMailAlert = null)
       _events.tryEmit(if (email != null) "Deleted $email" else "Account deleted")
+    }
+  }
+
+  // --- Developer Apps & API Token Hub ---
+  fun createDeveloperApp(name: String) {
+    viewModelScope.launch {
+      devTokenState.value = devTokenState.value.copy(isLoading = true, testError = null)
+      when (val result = repository.createDeveloperApp(name)) {
+        is CreateDevAppResult.Success -> {
+          devTokenState.value =
+            devTokenState.value.copy(
+              isLoading = false,
+              issuedDevToken = IssuedDevToken(result.app, result.rawToken, rotated = false),
+            )
+          _events.tryEmit("API token created for ${result.app.name}")
+        }
+        is CreateDevAppResult.Error -> {
+          devTokenState.value = devTokenState.value.copy(isLoading = false, testError = result.message)
+        }
+      }
+    }
+  }
+
+  fun rotateDeveloperAppToken(appId: String) {
+    viewModelScope.launch {
+      devTokenState.value = devTokenState.value.copy(isLoading = true, testError = null)
+      when (val result = repository.rotateDeveloperAppToken(appId)) {
+        is CreateDevAppResult.Success -> {
+          devTokenState.value =
+            devTokenState.value.copy(
+              isLoading = false,
+              issuedDevToken = IssuedDevToken(result.app, result.rawToken, rotated = true),
+            )
+          _events.tryEmit("New token generated for ${result.app.name}")
+        }
+        is CreateDevAppResult.Error -> {
+          devTokenState.value = devTokenState.value.copy(isLoading = false)
+          _events.tryEmit(result.message)
+        }
+      }
+    }
+  }
+
+  fun toggleDeveloperAppActive(appId: String, active: Boolean) {
+    viewModelScope.launch {
+      repository.setDeveloperAppActive(appId, active)
+      _events.tryEmit(if (active) "App token resumed" else "App token paused")
+    }
+  }
+
+  fun deleteDeveloperApp(appId: String) {
+    viewModelScope.launch {
+      repository.deleteDeveloperApp(appId)
+      _events.tryEmit("Developer app removed")
+    }
+  }
+
+  fun dismissIssuedDevToken() {
+    devTokenState.value = devTokenState.value.copy(issuedDevToken = null)
+  }
+
+  fun clearTokenTestFeedback() {
+    devTokenState.value = devTokenState.value.copy(testError = null, testSuccess = null)
+  }
+
+  fun sendOtpWithToken(appId: String, rawToken: String, targetEmail: String) {
+    viewModelScope.launch {
+      devTokenState.value = devTokenState.value.copy(isLoading = true, testError = null, testSuccess = null)
+      when (val result = repository.sendOtpWithToken(appId, rawToken, targetEmail)) {
+        is TokenOtpTestResult.Sent -> {
+          devTokenState.value =
+            devTokenState.value.copy(
+              isLoading = false,
+              testError = null,
+              testSuccess = "6-digit OTP sent to ${result.targetEmail}!",
+            )
+          _events.tryEmit("Token verified! OTP sent to ${result.targetEmail}")
+        }
+        is TokenOtpTestResult.Error -> {
+          devTokenState.value =
+            devTokenState.value.copy(isLoading = false, testError = result.message, testSuccess = null)
+        }
+      }
     }
   }
 

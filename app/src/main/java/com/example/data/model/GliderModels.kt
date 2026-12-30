@@ -172,6 +172,29 @@ sealed interface SendMailResult {
   data class Error(val message: String) : SendMailResult
 }
 
+data class DeveloperApp(
+  val appId: String,
+  val ownerUid: String,
+  val name: String,
+  val tokenPrefix: String,
+  val tokenHash: String,
+  val active: Boolean,
+  val accentColorHex: Long,
+  val otpSentCount: Int,
+  val createdAt: Long,
+  val lastUsedAt: Long? = null,
+)
+
+sealed interface CreateDevAppResult {
+  data class Success(val app: DeveloperApp, val rawToken: String) : CreateDevAppResult
+  data class Error(val message: String) : CreateDevAppResult
+}
+
+sealed interface TokenOtpTestResult {
+  data class Sent(val appName: String, val targetEmail: String, val message: MailMessage) : TokenOtpTestResult
+  data class Error(val message: String) : TokenOtpTestResult
+}
+
 sealed interface UsernameCheck {
   data object Idle : UsernameCheck
   data object Checking : UsernameCheck

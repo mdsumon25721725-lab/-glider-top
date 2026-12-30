@@ -22,16 +22,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -70,11 +76,15 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.AppCatalog
+import com.example.data.model.DeveloperApp
 import com.example.data.model.GLIDER_DOMAIN
 import com.example.data.model.StoreApp
 import com.example.data.model.ThemeMode
 import com.example.ui.components.AppIconTile
+import com.example.ui.components.CreateDeveloperAppDialog
 import com.example.ui.components.GliderDomainPill
+import com.example.ui.components.IssuedTokenRevealSheet
+import com.example.ui.components.TokenOtpTestDialog
 import com.example.ui.components.UserAvatar
 import com.example.ui.state.AuthTab
 import com.example.ui.state.GliderUiState
@@ -93,6 +103,13 @@ fun SecurityDashboardScreen(
   onRevokeApp: (String) -> Unit,
   onSignOut: () -> Unit,
   onDeleteAccount: () -> Unit,
+  onCreateDevApp: (String) -> Unit,
+  onRotateDevToken: (String) -> Unit,
+  onToggleDevAppActive: (String, Boolean) -> Unit,
+  onDeleteDevApp: (String) -> Unit,
+  onTestTokenOtp: (appId: String, rawToken: String, targetEmail: String) -> Unit,
+  onDismissIssuedToken: () -> Unit,
+  onClearTokenFeedback: () -> Unit,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -104,6 +121,8 @@ fun SecurityDashboardScreen(
   var showDeleteDialog by remember { mutableStateOf(false) }
   var pendingRevokeApp by remember { mutableStateOf<StoreApp?>(null) }
   var showDevGuide by remember { mutableStateOf(false) }
+  var showCreateDevAppDialog by remember { mutableStateOf(false) }
+  var testingDevApp by remember { mutableStateOf<Pair<DeveloperApp, String>?>(null) }
 
   val vaultPreviewPainter =
     if (LocalInspectionMode.current) painterResource(R.drawable.img_sso_vault) else null
@@ -504,6 +523,186 @@ fun SecurityDashboardScreen(
         }
       }
 
+      // Developer Apps & API Token Manager
+      item(key = "dev_apps_tokens") {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(22.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        ) {
+          Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(40.dp),
+              ) {
+                Icon(
+                  Icons.Rounded.Key,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.padding(9.dp),
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text("Developer Apps & API Tokens", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  "Connect external apps using a token",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
+            if (uiState.developerApps.isEmpty()) {
+              Text(
+                text = "Add any custom app name to generate an App ID & secret API Token (gld_live_...). Paste it into your other apps to send 6-digit OTPs straight into Glider Mail.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            } else {
+              uiState.developerApps.forEachIndexed { idx, devApp ->
+                if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier.size(38.dp)
+                          .clip(RoundedCornerShape(11.dp))
+                          .background(Color(devApp.accentColorHex)),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Text(
+                        text = devApp.name.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                      )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                          text = devApp.name,
+                          style = MaterialTheme.typography.titleSmall,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                        Surface(
+                          shape = CircleShape,
+                          color =
+                            if (devApp.active) MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                          Text(
+                            text = if (devApp.active) "Active" else "Paused",
+                            style = MaterialTheme.typography.labelSmall,
+                            color =
+                              if (devApp.active) MaterialTheme.colorScheme.onSecondaryContainer
+                              else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                          )
+                        }
+                      }
+                      Text(
+                        text = "${devApp.appId} • ${devApp.tokenPrefix}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = "OTPs sent: ${devApp.otpSentCount}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                    }
+                    IconButton(
+                      onClick = {
+                        clipboard.setText(AnnotatedString(devApp.appId))
+                        onShowMessage("Copied App ID: ${devApp.appId}")
+                      },
+                    ) {
+                      Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy App ID", modifier = Modifier.size(18.dp))
+                    }
+                  }
+
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    OutlinedButton(
+                      onClick = {
+                        onClearTokenFeedback()
+                        testingDevApp = devApp to ""
+                      },
+                      shape = RoundedCornerShape(12.dp),
+                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                      modifier = Modifier.weight(1f).height(48.dp).testTag("dev_app_test_${devApp.appId}"),
+                    ) {
+                      Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(modifier = Modifier.width(3.dp))
+                      Text("Test", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                    OutlinedButton(
+                      onClick = { onRotateDevToken(devApp.appId) },
+                      shape = RoundedCornerShape(12.dp),
+                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                      modifier = Modifier.weight(1f).height(48.dp).testTag("dev_app_rotate_${devApp.appId}"),
+                    ) {
+                      Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(modifier = Modifier.width(3.dp))
+                      Text("Rotate", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                    IconButton(
+                      onClick = { onToggleDevAppActive(devApp.appId, !devApp.active) },
+                      modifier = Modifier.size(48.dp),
+                    ) {
+                      Icon(
+                        imageVector = if (devApp.active) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (devApp.active) "Pause token" else "Resume token",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                    IconButton(
+                      onClick = { onDeleteDevApp(devApp.appId) },
+                      modifier = Modifier.size(48.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete app",
+                        tint = MaterialTheme.colorScheme.error,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+
+            Button(
+              onClick = {
+                onClearTokenFeedback()
+                showCreateDevAppDialog = true
+              },
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("create_dev_app_button"),
+            ) {
+              Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Create App & Generate Token")
+            }
+          }
+        }
+      }
+
       // Developer OTP API Integration Guide
       item(key = "dev_guide") {
         Surface(
@@ -700,6 +899,49 @@ fun SecurityDashboardScreen(
       },
       dismissButton = {
         OutlinedButton(onClick = { showDeleteDialog = false }) { Text(stringResource(R.string.cancel)) }
+      },
+    )
+  }
+
+  if (showCreateDevAppDialog) {
+    CreateDeveloperAppDialog(
+      isLoading = uiState.tokenActionLoading,
+      errorMessage = uiState.tokenTestError,
+      onCreate = { appName ->
+        onCreateDevApp(appName)
+        showCreateDevAppDialog = false
+      },
+      onDismiss = {
+        onClearTokenFeedback()
+        showCreateDevAppDialog = false
+      },
+    )
+  }
+
+  uiState.issuedDevToken?.let { issued ->
+    IssuedTokenRevealSheet(
+      issued = issued,
+      onCopy = { label, _ -> onShowMessage("Copied $label") },
+      onTestNow = { devApp, rawToken ->
+        onClearTokenFeedback()
+        testingDevApp = devApp to rawToken
+      },
+      onDismiss = onDismissIssuedToken,
+    )
+  }
+
+  testingDevApp?.let { (devApp, prefilledToken) ->
+    TokenOtpTestDialog(
+      app = devApp,
+      prefilledToken = prefilledToken,
+      defaultEmail = uiState.currentAccount?.gliderEmail.orEmpty(),
+      isLoading = uiState.tokenActionLoading,
+      errorMessage = uiState.tokenTestError,
+      successMessage = uiState.tokenTestSuccess,
+      onSend = onTestTokenOtp,
+      onDismiss = {
+        onClearTokenFeedback()
+        testingDevApp = null
       },
     )
   }

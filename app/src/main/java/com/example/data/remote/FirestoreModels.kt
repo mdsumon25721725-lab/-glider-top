@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import androidx.annotation.Keep
 import com.example.data.model.ConnectedAppRecord
+import com.example.data.model.DeveloperApp
 import com.example.data.model.GliderAccount
 import com.example.data.model.MailCategory
 import com.example.data.model.MailMessage
@@ -103,5 +104,35 @@ data class FsConnectedApp(
       grantedScopes = grantedScopesCsv.split(",").filter { it.isNotBlank() },
       connectedAt = connectedAt?.toDate()?.time ?: System.currentTimeMillis(),
       lastLaunchedAt = lastLaunchedAt?.toDate()?.time,
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FsDeveloperApp(
+  @DocumentId val id: String = "",
+  val appId: String = "",
+  val ownerUid: String = "",
+  val name: String = "",
+  val tokenPrefix: String = "",
+  val tokenHash: String = "",
+  val active: Boolean = true,
+  val accentColorHex: Long = 0xFF0B63F6L,
+  val otpSentCount: Int = 0,
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val lastUsedAt: Timestamp? = null,
+) {
+  fun toDomain(): DeveloperApp =
+    DeveloperApp(
+      appId = appId.ifBlank { id },
+      ownerUid = ownerUid,
+      name = name,
+      tokenPrefix = tokenPrefix,
+      tokenHash = tokenHash,
+      active = active,
+      accentColorHex = accentColorHex,
+      otpSentCount = otpSentCount,
+      createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+      lastUsedAt = lastUsedAt?.toDate()?.time,
     )
 }

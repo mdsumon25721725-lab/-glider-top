@@ -78,6 +78,19 @@ service cloud.firestore {
              (!('lastLaunchedAt' in data) || isValidTimestamp(data.lastLaunchedAt));
     }
 
+    function isValidDevApp(data, appId) {
+      return data.appId == appId &&
+             data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 50 &&
+             data.tokenPrefix is string && data.tokenPrefix.size() >= 6 && data.tokenPrefix.size() <= 24 &&
+             data.tokenHash is string && data.tokenHash.size() >= 24 && data.tokenHash.size() <= 128 &&
+             data.active is bool &&
+             data.accentColorHex is int &&
+             data.otpSentCount is int && data.otpSentCount >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             (!('lastUsedAt' in data) || isValidTimestamp(data.lastUsedAt));
+    }
+
     // 1. Globally unique @glider.top handles: doc ID IS the normalized username.
     //    No two users can ever claim the same username@glider.top!
     match /handles/{username} {
@@ -199,6 +212,33 @@ service cloud.firestore {
       allow delete: if isSignedIn() &&
                        isValidId(connectionId) &&
                        existing().userId == request.auth.uid;
+    }
+
+    // 5. Developer-registered custom apps & hashed API tokens (strictly owner-only)
+    match /devApps/{appId} {
+      allow get: if isSignedIn() && isValidId(appId) && resource.data.ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(appId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['appId', 'ownerUid', 'name', 'tokenPrefix', 'tokenHash', 'active', 'accentColorHex', 'otpSentCount', 'createdAt']) &&
+                       incoming().keys().hasOnly(['appId', 'ownerUid', 'name', 'tokenPrefix', 'tokenHash', 'active', 'accentColorHex', 'otpSentCount', 'createdAt', 'lastUsedAt']) &&
+                       incoming().otpSentCount == 0 &&
+                       isValidDevApp(incoming(), appId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(appId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       isValidDevApp(incoming(), appId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().appId == existing().appId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tokenPrefix', 'tokenHash', 'active', 'otpSentCount', 'lastUsedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(appId) &&
+                       existing().ownerUid == request.auth.uid;
     }
   }
 }
