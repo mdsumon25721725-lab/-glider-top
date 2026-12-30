@@ -2,19 +2,24 @@
 
 Real-time Custom `@glider.top` Email Inbox, 6-Digit OTP Verification Hub, and Connected Apps Launcher built with Kotlin, Jetpack Compose, Material Design 3, Google Sign-In, and Cloud Firestore.
 
-## GitHub Actions দিয়ে APK বিল্ড করার নিয়ম
+## GitHub Actions দিয়ে ১ ক্লিকে APK বিল্ড
 
-1. এই প্রজেক্টটি GitHub-এ পুশ করুন (AI Studio-এর **GitHub** বাটন ব্যবহার করে)।
-2. GitHub রিপোজিটরির **Actions** ট্যাবে যান।
-3. **Build Glider Mail APK** ওয়ার্কফ্লো চালু হবে (না হলে **Run workflow** চাপুন)।
-4. বিল্ড শেষ হলে **Artifacts → Glider-Mail-Debug-APK** থেকে `app-debug.apk` ডাউনলোড করে ফোনে ইনস্টল করুন।
+1. এই প্রজেক্টটি **GitHub** বাটন দিয়ে GitHub-এ পুশ করুন।
+2. GitHub রিপোজিটরির **Actions → Build Glider Mail APK** ওপেন করে **Run workflow** চাপুন (পুশ করলেই অটো-বিল্ডও শুরু হয়)।
+3. বিল্ড শেষ হলে **Artifacts → Glider-Mail-Debug-APK** থেকে `app-debug.apk` ডাউনলোড করুন।
 
-## Firebase ও Google Sign-In যেন কোনো সমস্যা না করে
+## রিয়েল Firebase ও Google Sign-In চালু রাখার সহজ ১ ধাপ
 
-- `app/google-services.json` ও `app/src/main/res/values/firebase_applet_config.xml` অবশ্যই রিপোজিটরিতে রাখতে হবে।
+AI Studio নিরাপত্তার কারণে `app/google-services.json` ফাইলটি GitHub-এ অটো-পুশ করে না। তাই:
+- **APK বিল্ড এখনই কোনো এরর ছাড়াই পাস হবে**, তবে ফোনে **Google Sign-In ও রিয়েল-টাইম Firestore** চালু করতে:
+  1. AI Studio (অথবা Firebase Console) থেকে `app/google-services.json` ফাইলের পুরো লেখা কপি করুন।
+  2. GitHub রিপোজিটরির **Settings → Secrets and variables → Actions → New repository secret** এ যান।
+  3. **Name:** `GOOGLE_SERVICES_JSON` এবং **Secret:** ওই JSON লেখাটা পেস্ট করে **Add secret** দিন।
+  4. এরপর আবার **Run workflow** দিলেই ফুল Firebase + Google Sign-In ওয়ালা APK তৈরি হয়ে যাবে!
+
+- (বিকল্প) চাইলে `app/google-services.json` ফাইলটি সরাসরি GitHub-এ `app/` ফোল্ডারের ভেতর আপলোডও করতে পারেন।
 - `applicationId` (`com.aistudio.gliderstore.vqpmlx`) পরিবর্তন করবেন না।
-- GitHub Actions ওয়ার্কফ্লো `debug.keystore.base64` ডিকোড করে একই `debug.keystore` ব্যবহার করে, তাই **Google Sign-In SHA-1** ম্যাচ করে এবং লগইন কাজ করে।
-- যদি নিজস্ব রিলিজ কীস্টোর ব্যবহার করে Release APK/AAB বানান, তাহলে সেই কীস্টোরের **SHA-1** ও **SHA-256** ফিঙ্গারপ্রিন্ট Firebase Console → Project Settings → Your Apps (`com.aistudio.gliderstore.vqpmlx`)-এ যোগ করতে হবে।
+- `debug.keystore.base64` রিপোজিটরিতে থাকলে GitHub Actions নিজেই একই SHA-1 কীস্টোর ব্যবহার করবে।
 
 ## Firebase Firestore Rules Deploy
 
