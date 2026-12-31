@@ -191,28 +191,82 @@ fun AuthGateScreen(
               }
             }
 
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            val apkSha1 = remember(ctx) { com.example.data.auth.getApkSha1(ctx) }
+            val shaMismatch =
+              apkSha1 != null &&
+                !apkSha1.equals(com.example.data.auth.EXPECTED_FIREBASE_SHA1, ignoreCase = true)
+
+            if (isFirebaseReady && shaMismatch) {
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+              ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Text(
+                    text = "SHA-1 Mismatch Detected",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  )
+                  Text(
+                    text = "This APK's signing SHA-1 is not the Firebase SHA-1 yet. Add this fingerprint in Firebase Console → Project Settings → com.aistudio.gliderstore.vqpmlx, OR rebuild on GitHub with debug.keystore.base64:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  )
+                  Text(
+                    text = apkSha1.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  )
+                  OutlinedButton(
+                    onClick = {
+                      clipboard.setText(androidx.compose.ui.text.AnnotatedString(apkSha1.orEmpty()))
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(48.dp).testTag("copy_apk_sha1_mismatch_button"),
+                  ) {
+                    Text("Copy APK SHA-1", style = MaterialTheme.typography.labelMedium)
+                  }
+                }
+              }
+            }
+
             AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
               Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
               ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.ErrorOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp),
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text = errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                  )
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                      imageVector = Icons.Rounded.ErrorOutline,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.error,
+                      modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                      text = errorMessage.orEmpty(),
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                  }
+                  if (apkSha1 != null) {
+                    OutlinedButton(
+                      onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(apkSha1))
+                      },
+                      shape = RoundedCornerShape(10.dp),
+                      modifier = Modifier.height(48.dp).testTag("copy_apk_sha1_error_button"),
+                    ) {
+                      Text("Copy SHA-1", style = MaterialTheme.typography.labelMedium)
+                    }
+                  }
                 }
               }
             }
