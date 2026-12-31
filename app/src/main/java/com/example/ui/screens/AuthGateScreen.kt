@@ -194,42 +194,56 @@ fun AuthGateScreen(
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             val apkSha1 = remember(ctx) { com.example.data.auth.getApkSha1(ctx) }
-            val shaMismatch =
-              apkSha1 != null &&
-                !apkSha1.equals(com.example.data.auth.EXPECTED_FIREBASE_SHA1, ignoreCase = true)
+            val shaMismatch = remember(ctx) { com.example.data.auth.hasSha1Mismatch(ctx) }
+            var shaCopied by remember { mutableStateOf(false) }
 
             if (isFirebaseReady && shaMismatch) {
               Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)),
               ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                   Text(
-                    text = "SHA-1 Mismatch Detected",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "SHA-1 Mismatch (Fix Required for Gmail Login)",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                   )
                   Text(
-                    text = "This APK's signing SHA-1 is not the Firebase SHA-1 yet. Add this fingerprint in Firebase Console → Project Settings → com.aistudio.gliderstore.vqpmlx, OR rebuild on GitHub with debug.keystore.base64:",
+                    text = "Gmail sign-in is blocked because this APK was signed without debug.keystore.base64.\n\nQuick fix (no rebuild): Tap Copy APK SHA-1 below, then add it in Firebase Console → gen-lang-client-0675218252 → Project Settings → com.aistudio.gliderstore.vqpmlx.\n\nPermanent fix: Add DEBUG_KEYSTORE_BASE64 in GitHub Secrets and rebuild.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                   )
-                  Text(
-                    text = apkSha1.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily),
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                  )
-                  OutlinedButton(
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth(),
+                  ) {
+                    Text(
+                      text = apkSha1.orEmpty(),
+                      style = MaterialTheme.typography.labelSmall.copy(fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily),
+                      color = MaterialTheme.colorScheme.onSurface,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                  }
+                  Button(
                     onClick = {
                       clipboard.setText(androidx.compose.ui.text.AnnotatedString(apkSha1.orEmpty()))
+                      shaCopied = true
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.height(48.dp).testTag("copy_apk_sha1_mismatch_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                      containerColor = MaterialTheme.colorScheme.tertiary,
+                      contentColor = MaterialTheme.colorScheme.onTertiary,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("copy_apk_sha1_mismatch_button"),
                   ) {
-                    Text("Copy APK SHA-1", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                      text = if (shaCopied) "SHA-1 Copied!" else "Copy APK SHA-1",
+                      style = MaterialTheme.typography.labelLarge,
+                    )
                   }
                 }
               }
@@ -241,7 +255,7 @@ fun AuthGateScreen(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
               ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                   Row(verticalAlignment = Alignment.Top) {
                     Icon(
                       imageVector = Icons.Rounded.ErrorOutline,
@@ -257,14 +271,22 @@ fun AuthGateScreen(
                     )
                   }
                   if (apkSha1 != null) {
-                    OutlinedButton(
+                    Button(
                       onClick = {
                         clipboard.setText(androidx.compose.ui.text.AnnotatedString(apkSha1))
+                        shaCopied = true
                       },
                       shape = RoundedCornerShape(10.dp),
+                      colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                      ),
                       modifier = Modifier.height(48.dp).testTag("copy_apk_sha1_error_button"),
                     ) {
-                      Text("Copy SHA-1", style = MaterialTheme.typography.labelMedium)
+                      Text(
+                        text = if (shaCopied) "SHA-1 Copied!" else "Copy SHA-1",
+                        style = MaterialTheme.typography.labelLarge,
+                      )
                     }
                   }
                 }

@@ -124,7 +124,13 @@ private fun resolveWebClientId(context: Context): String? {
   }
 }
 
-private fun isGenuineUserCancel(e: GetCredentialCancellationException): Boolean {
+fun hasSha1Mismatch(context: Context): Boolean {
+  val apkSha1 = getApkSha1(context) ?: return false
+  return !apkSha1.equals(EXPECTED_FIREBASE_SHA1, ignoreCase = true)
+}
+
+private fun isGenuineUserCancel(e: GetCredentialCancellationException, context: Context): Boolean {
+  if (hasSha1Mismatch(context)) return false
   val msg = e.message?.lowercase().orEmpty()
   if (msg.isBlank()) return true
   val failureHints = listOf("developer", "console", "10:", "16:", "28444", "not set up", "mismatch", "sha", "config", "reauth", "failed")
@@ -136,13 +142,16 @@ private fun buildAuthDiagnostic(context: Context, error: Throwable): String {
   val apkSha1 = getApkSha1(context)
   val shaMismatch = apkSha1 != null && !apkSha1.equals(EXPECTED_FIREBASE_SHA1, ignoreCase = true)
   return buildString {
-    append("Sign-In failed: ")
-    append(rawMsg)
     if (shaMismatch) {
-      append("\n\nSHA-1 mismatch! This APK is signed with a different key than Firebase expects. Add this SHA-1 in Firebase Console → Project Settings → Your Apps:")
-      append("\n$apkSha1")
-    } else if (apkSha1 != null && (rawMsg.contains("28444") || rawMsg.contains("developer", true) || rawMsg.contains("10"))) {
-      append("\n\nPackage: ${context.packageName}\nAPK SHA-1: $apkSha1")
+      append("Blocked by SHA-1 mismatch! Add this APK's SHA-1 in Firebase Console (gen-lang-client-0675218252 → Project Settings → com.aistudio.gliderstore.vqpmlx) and wait 2 minutes, OR rebuild on GitHub with DEBUG_KEYSTORE_BASE64:")
+      append("\n\n$apkSha1")
+      append("\n\nDetails: $rawMsg")
+    } else {
+      append("Sign-In failed: ")
+      append(rawMsg)
+      if (apkSha1 != null && (rawMsg.contains("28444") || rawMsg.contains("developer", true) || rawMsg.contains("10"))) {
+        append("\n\nPackage: ${context.packageName}\nAPK SHA-1: $apkSha1")
+      }
     }
   }
 }
@@ -235,7 +244,7 @@ fun onGoogleSignInClicked(
       completeGoogleCredentialSignIn(auth, cred, context, onAuthSuccess, onAuthError)
     } catch (e: GetCredentialCancellationException) {
       Log.w("Auth", "GetSignInWithGoogleOption cancelled: ${e.message}", e)
-      if (isGenuineUserCancel(e)) {
+      if (isGenuineUserCancel(e, context)) {
         onAuthCancelled()
       } else {
         onAuthError(buildAuthDiagnostic(context, e))
@@ -255,7 +264,7 @@ fun onGoogleSignInClicked(
         val cred = manager.getCredential(activity, fallbackRequest).credential
         completeGoogleCredentialSignIn(auth, cred, context, onAuthSuccess, onAuthError)
       } catch (e: GetCredentialCancellationException) {
-        if (isGenuineUserCancel(e)) {
+        if (isGenuineUserCancel(e, context)) {
           onAuthCancelled()
         } else {
           onAuthError(buildAuthDiagnostic(context, e))

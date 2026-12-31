@@ -54,16 +54,28 @@ jobs:
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          KEYSTORE_SOURCE=""
           if [ -n "$SECRET_KEYSTORE_B64" ]; then
             printf '%s' "$SECRET_KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > debug.keystore
-            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
-          elif [ -f debug.keystore.base64 ]; then
+            if [ -s debug.keystore ]; then
+              KEYSTORE_SOURCE="DEBUG_KEYSTORE_BASE64 secret"
+              echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+            fi
+          fi
+          if [ -z "$KEYSTORE_SOURCE" ] && [ -f debug.keystore.base64 ]; then
             tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
-            echo "Restored debug.keystore from debug.keystore.base64."
-          elif [ -f debug.keystore ]; then
+            if [ -s debug.keystore ]; then
+              KEYSTORE_SOURCE="debug.keystore.base64 file"
+              echo "Restored debug.keystore from debug.keystore.base64."
+            fi
+          fi
+          if [ -z "$KEYSTORE_SOURCE" ] && [ -f debug.keystore ] && [ -s debug.keystore ]; then
+            KEYSTORE_SOURCE="existing debug.keystore"
             echo "Using existing debug.keystore."
-          else
-            echo "::warning::debug.keystore.base64 NOT FOUND! Generating temporary debug.keystore — Google Sign-In will FAIL with SHA-1 mismatch until you add this SHA-1 to Firebase Console or upload debug.keystore.base64."
+          fi
+          if [ -z "$KEYSTORE_SOURCE" ]; then
+            KEYSTORE_SOURCE="TEMPORARY (random SHA-1 — Google Sign-In will fail until registered!)"
+            echo "::warning::debug.keystore.base64 NOT FOUND! Generating temporary debug.keystore — Google Sign-In will FAIL with SHA-1 mismatch until you add this SHA-1 to Firebase Console or add DEBUG_KEYSTORE_BASE64 to GitHub Secrets."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -75,7 +87,19 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           echo "=== APK Signing Key Fingerprints (must match Firebase Console!) ==="
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
+          FINGERPRINTS="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true)"
+          echo "$FINGERPRINTS"
+          {
+            echo "### Glider Mail APK Signing Key"
+            echo "- Source: \`$KEYSTORE_SOURCE\`"
+            echo "- Expected Firebase SHA-1: \`BA:5E:56:FA:00:CB:79:A0:88:43:8D:81:63:FA:C8:BC:D4:98:A5:8A\`"
+            echo '```text'
+            echo "$FINGERPRINTS"
+            echo '```'
+            if echo "$KEYSTORE_SOURCE" | grep -q "TEMPORARY"; then
+              echo "> **Action required for Google Sign-In:** Add the \`SHA1\` above to Firebase Console (\`gen-lang-client-0675218252\` → Project Settings → \`com.aistudio.gliderstore.vqpmlx\`), OR save your \`debug.keystore.base64\` content as GitHub Secret \`DEBUG_KEYSTORE_BASE64\` and rebuild."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
